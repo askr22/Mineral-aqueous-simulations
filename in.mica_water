@@ -1,0 +1,136 @@
+
+units 		real
+dimension 	3
+boundary 	p p f
+atom_style 	full
+processors	4 4 1
+
+
+read_restart 	askr_restart.equil
+#read_data 	data.micawtr
+
+
+variable Tset equal 298.0 	# Temperature of ensemble
+variable Nrun equal 250000	# Number of steps to perform in MD
+variable Nevry equal 1		# Use i/p values this many time steps
+variable Nrpt equal 10		# No of times to use i/p for calculation
+variable Nfrq equal 10		# Cal avg every this many timesteps
+variable Ndump equal 1		# No.of time step to dumping values
+
+variable conv equal 4.184	# Kcal to KJ
+#variable Natoms equal atoms	
+variable Nwmolec equal 5085
+
+
+pair_style	lj/cut/coul/long 12.50 12.50
+kspace_style 	pppm 1.0e-4 
+kspace_modify slab 3.0
+
+pair_coeff	1 1 0.1554015 3.1660		# O of water
+pair_coeff	2 2 0.0000000 0.0000		# H of water
+pair_coeff 	3 3 0.1000000 3.3340		# K (upper surface)
+pair_coeff 	4 4 0.1000000 3.3340		# K in mica (TOT's sandwich)
+pair_coeff 	5 5 0.1000000 3.3340		# K (lower surface)
+pair_coeff 	6 6 1.6747e-6 3.3020		# Si
+pair_coeff	7 7 1.3298e-6 4.2712		# Al3
+pair_coeff	8 8 0.0000000 0.0000		# H in mica (H of OH)
+pair_coeff	9 9 1.6747e-6 3.3020		# AlS (substituted)
+pair_coeff	10 10 0.1554015 3.166		# O in mica (Inside layer)
+pair_coeff	11 11 0.1554015 3.1660		# O in mica (O of OH)
+pair_coeff	12 12 0.1554015 3.166		# O in mica (upper surface)
+pair_coeff	13 13 0.1554015 3.166		# O in mica (At TOT's sandwich)
+pair_coeff	14 14 0.1554015 3.166		# O in mica (lower surface)
+pair_coeff	15 15 0.0000000 3.2145		# C of carbon
+
+pair_modify mix arithmetic
+
+pair_coeff 1 15 0.156 3.2145 3.2145
+
+
+angle_style 	harmonic
+angle_coeff 	1 0.0 109.47
+
+bond_style 	harmonic
+bond_coeff 	1 0.0 1.0
+
+dielectric 	1.0
+
+dihedral_style 	none
+improper_style 	none
+
+
+group		hyd type 2
+group		oxy type 1
+group 		water type 1 2
+group		mica type 3 4 5 6 7 8 9 10 11 12 13 14
+group		repule type 15
+
+neighbor 	2.0 bin
+neigh_modify 	every 1 delay 0 check yes 
+
+run_style 	verlet
+
+timestep 	2
+
+#velocity 	water create ${Tset} 7868456 sum no dist gaussian
+
+fix 		rmcomvel water momentum 1 linear 1 1 1
+
+
+fix 		ensemble water nvt temp ${Tset} ${Tset} 100
+fix 		constrain water shake 0.0001 100 0 b 1 a 1
+
+
+
+compute 	Tcal all temp
+fix		Tavg all ave/time ${Nevry} ${Nrpt} ${Nfrq} c_Tcal 
+
+compute 	Twcal water temp
+fix		Twavg water ave/time ${Nevry} ${Nrpt} ${Nfrq} c_Twcal
+
+compute		Pcal all pressure Tcal
+fix 		Pavg all ave/time ${Nevry} ${Nrpt} ${Nfrq} c_Pcal
+
+
+compute		PtEnrgy all pe 
+fix 		PEavg all ave/time ${Nevry} ${Nrpt} ${Nfrq} c_PtEnrgy
+
+
+compute 	KtEnrgy all ke
+fix  		KEavg all ave/time ${Nevry} ${Nrpt} ${Nfrq} c_KtEnrgy
+
+
+#compute 	Rdf water rdf 1000 1 1 1 2 2 2
+#fix 		Rdfavg water ave/time ${Nevry} ${Nrpt} ${Nfrq} c_Rdf file water.rdf mode vector
+#fix		Rdfavg water ave/time ${Nevry} ${Nrpt} ${Nfrq} c_Rdf file water_m.rdf mode vector ave running overwrite
+
+#compute 	Msd oxy msd com yes
+#fix 		Msdavg oxy ave/time ${Nevry} ${Nrpt} ${Nfrq} c_Msd file water.msd mode vector
+#fix		Msdavg oxy ave/time ${Nevry} ${Nrpt} ${Nfrq} c_Msd file water_m.rdf mode vector ave running overwrite
+######################### Output ####################################
+
+thermo_style custom step temp f_Tavg f_Twavg f_Pavg f_PEavg f_KEavg etotal pe ke
+thermo_modify lost error flush yes
+thermo 	${Nfrq}
+
+write_dump water custom int_water.lammpstrj id mol type mass x y z
+write_dump mica custom int_mica.lammpstrj id mol type mass x y z
+
+dump wtrconf water custom ${Ndump} conf_water.lammpstrj id mol type mass x y z
+#dump micaconf mica custom ${Ndump} conf_mica.lammpstrj id mol type mass x y z
+
+dump fwaterconf water custom ${Nrun} fin_water.lammpstrj id mol type mass x y z
+dump fmicaconf mica custom ${Nrun} fin_mica.lammpstrj id mol type mass x y z
+
+
+#dump d0 all image 100 dump.*.jpg type type
+#dump m1 all movie 500 movie.avi type type size 1280 720
+#dump m0 all movie 500 movie.mpg type type size 640 480
+
+######################### Actions  ###################################
+
+restart 10000 wtrtrj1.restart wtrtrj2.restart
+
+run ${Nrun}
+
+write_restart askr_restart.equil
